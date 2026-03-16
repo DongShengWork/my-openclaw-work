@@ -264,4 +264,4 @@ Before submitting code with new text:
 | Using nested structure for new | Use flat `module.feature.detail` |
 | Using `t("New Chat")`          | Define key: `t("chat.new")`      |
 | Inline Chinese in JSX          | Use `t()` with defined key       |
-| Forgetting interpolation       | Use `{{variable}}` syntax        |
+| Forgetting interpolation       | Use `{{variable}}` syntax |

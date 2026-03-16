@@ -15,7 +15,6 @@ if (app.isPackaged) {
 import initStorage from './initStorage';
 import './initBridge';
 import './i18n'; // Initialize i18n for main process
-import { getChannelManager } from '@/channels';
 import { ExtensionRegistry } from '@/extensions';
 
 export const initializeProcess = async () => {
@@ -29,11 +28,7 @@ export const initializeProcess = async () => {
     // Don't fail app startup if extensions fail to initialize
   }
 
-  // Initialize Channel subsystem
-  try {
-    await getChannelManager().initialize();
-  } catch (error) {
-    console.error('[Process] Failed to initialize ChannelManager:', error);
-    // Don't fail app startup if channel fails to initialize
-  }
+  // Channel lifecycle is fully managed by runtime services.
+  // Main process no longer initializes in-process ChannelManager.
+  console.log('[Process] ChannelManager init removed: runtime service is authoritative');
 };

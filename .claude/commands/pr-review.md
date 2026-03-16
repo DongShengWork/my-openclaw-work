@@ -7,7 +7,6 @@ Perform a thorough local code review with full project context — reads source 
 ```
 /pr-review [pr_number]
 ```
-
 `$ARGUMENTS` is an optional PR number. If omitted, auto-detect from the current branch.
 
 ---

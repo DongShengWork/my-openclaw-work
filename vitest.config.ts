@@ -44,7 +44,7 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'text-summary', 'html'],
+      reporter: ['text', 'text-summary', 'html', 'lcov'],
       reportsDirectory: './coverage',
       // 手动指定需要覆盖的源文件，确保只检测新增/修改的逻辑
       // 新增功能时，将对应的源文件路径添加到此数组
@@ -70,10 +70,17 @@ export default defineConfig({
         // Renderer utils
         'src/renderer/messages/useAutoScroll.ts',
         'src/renderer/utils/emitter.ts',
+        'src/renderer/utils/settingsNavigation.ts',
         // Extension system (only files with existing tests)
         'src/extensions/ExtensionLoader.ts',
         'src/extensions/{dependencyResolver,pathSafety,statePersistence,entryPointResolver,envResolver,fileResolver}.ts',
         'src/extensions/resolvers/WebuiResolver.ts',
+        // Remote runtime (hapi/opencode-inspired)
+        'src/webserver/remote/{DeviceRegistry,SessionRegistry,ApprovalQueue,TunnelManager,RemoteRuntimeHub}.ts',
+        // Channels
+        'src/channels/core/{BotRegistry,BotRuntime,SessionManager}.ts',
+        'src/channels/actions/SystemActions.ts',
+        'src/channels/utils/channelConversationConfig.ts',
       ],
       thresholds: {
         statements: 30,
