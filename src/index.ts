@@ -17,6 +17,7 @@ import { AION_ASSET_PROTOCOL } from './extensions/assetProtocol';
 import { initializeProcess } from './process';
 import { setWebServerInstance } from './process/bridge/webuiBridge';
 import { ProcessConfig } from './process/initStorage';
+import { beginPendingRestoreRecoveryVerification, confirmPendingRestoreRecovery, type TRestoreRecoveryStartupStatus } from './process/services/backup/restoreRecovery';
 import { loadShellEnvironmentAsync, logEnvironmentDiagnostics, mergePaths } from './process/utils/shellEnv';
 import { initializeAcpDetector } from './process/bridge';
 import { registerWindowMaximizeListeners } from './process/bridge/windowControlsBridge';
@@ -29,6 +30,12 @@ import { SERVER_CONFIG } from './webserver/config/constants';
 import { applyZoomToWindow } from './process/utils/zoom';
 // @ts-expect-error - electron-squirrel-startup doesn't have types
 import electronSquirrelStartup from 'electron-squirrel-startup';
+
+const e2eUserDataDir = process.env.AIONUI_E2E_USER_DATA_DIR?.trim();
+if (e2eUserDataDir) {
+  fs.mkdirSync(e2eUserDataDir, { recursive: true });
+  app.setPath('userData', e2eUserDataDir);
+}
 
 // ============ Deep Link Protocol ============
 // Register aionui:// protocol scheme for external app integration (e.g., New API token quick-add)
@@ -235,6 +242,20 @@ const WEBUI_CONFIG_FILE = 'webui.config.json';
 const DESKTOP_WEBUI_ENABLED_KEY = 'webui.desktop.enabled';
 const DESKTOP_WEBUI_ALLOW_REMOTE_KEY = 'webui.desktop.allowRemote';
 const DESKTOP_WEBUI_PORT_KEY = 'webui.desktop.port';
+
+let restoreRecoveryStatus: TRestoreRecoveryStartupStatus = 'none';
+let restoreRecoveryConfirmed = false;
+
+const confirmRestoreRecoveryIfNeeded = () => {
+  if (restoreRecoveryConfirmed || restoreRecoveryStatus !== 'verify') {
+    return;
+  }
+
+  restoreRecoveryConfirmed = true;
+  void confirmPendingRestoreRecovery().catch((error) => {
+    console.error('[RestoreRecovery] Failed to confirm restored startup:', error);
+  });
+};
 
 type WebUIUserConfig = {
   port?: number | string;
@@ -617,6 +638,7 @@ const createWindow = (): void => {
   mainWindow.webContents.once('did-finish-load', () => {
     console.log('[AionUi] Renderer did-finish-load');
     showWindow();
+    confirmRestoreRecoveryIfNeeded();
   });
   // Fallback: show window after 5s even if events don't fire (e.g. loadURL failure)
   setTimeout(showWindow, 5000);
@@ -794,6 +816,12 @@ const handleAppReady = async (): Promise<void> => {
   }
 
   try {
+    restoreRecoveryStatus = await beginPendingRestoreRecoveryVerification();
+  } catch (error) {
+    console.error('[RestoreRecovery] Failed to verify pending restore recovery:', error);
+  }
+
+  try {
     await initializeProcess();
   } catch (error) {
     console.error('Failed to initialize process:', error);
@@ -814,6 +842,7 @@ const handleAppReady = async (): Promise<void> => {
       const { resetPasswordCLI } = await import('./utils/resetPasswordCLI');
       await resetPasswordCLI(username);
 
+      confirmRestoreRecoveryIfNeeded();
       app.quit();
     } catch (error) {
       app.exit(1);
@@ -826,6 +855,7 @@ const handleAppReady = async (): Promise<void> => {
     const resolvedPort = resolveWebUIPort(userConfigInfo.config);
     const allowRemote = resolveRemoteAccess(userConfigInfo.config);
     await startWebServer(resolvedPort, allowRemote);
+    confirmRestoreRecoveryIfNeeded();
 
     // Keep the process alive in WebUI mode by preventing default quit behavior.
     // On Linux headless (systemd), Electron may attempt to quit when no windows exist.

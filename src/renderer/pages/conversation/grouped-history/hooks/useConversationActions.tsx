@@ -5,11 +5,11 @@
  */
 
 import { ipcBridge } from '@/common';
-import type { TChatConversation } from '@/common/storage';
+import type { TChatConversation, TWorkspaceSource } from '@/common/storage';
 import { emitter } from '@/renderer/utils/emitter';
 import { blockMobileInputFocus, blurActiveElement } from '@/renderer/utils/focus';
 import { Message, Modal } from '@arco-design/web-react';
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 
@@ -18,6 +18,7 @@ import { isConversationPinned } from '../utils/groupingHelpers';
 
 type UseConversationActionsParams = {
   batchMode: boolean;
+  conversations: TChatConversation[];
   onSessionClick?: () => void;
   onBatchModeChange?: (value: boolean) => void;
   selectedConversationIds: Set<string>;
@@ -26,7 +27,7 @@ type UseConversationActionsParams = {
   markAsRead: (conversationId: string) => void;
 };
 
-export const useConversationActions = ({ batchMode, onSessionClick, onBatchModeChange, selectedConversationIds, setSelectedConversationIds, toggleSelectedConversation, markAsRead }: UseConversationActionsParams) => {
+export const useConversationActions = ({ batchMode, conversations, onSessionClick, onBatchModeChange, selectedConversationIds, setSelectedConversationIds, toggleSelectedConversation, markAsRead }: UseConversationActionsParams) => {
   const [renameModalVisible, setRenameModalVisible] = useState(false);
   const [renameModalName, setRenameModalName] = useState<string>('');
   const [renameModalId, setRenameModalId] = useState<string | null>(null);
@@ -98,17 +99,151 @@ export const useConversationActions = ({ batchMode, onSessionClick, onBatchModeC
     [id, navigate]
   );
 
+  const getDeleteWorkspaceMode = useCallback((conversation: TChatConversation): TWorkspaceSource | null => {
+    const extra = conversation.extra as
+      | {
+          workspace?: string;
+          customWorkspace?: boolean;
+          workspaceSource?: TWorkspaceSource;
+        }
+      | undefined;
+    if (!extra?.workspace) {
+      return null;
+    }
+
+    if (!extra.customWorkspace) {
+      return 'temporary';
+    }
+
+    return extra.workspaceSource === 'migrated' ? 'migrated' : 'manual';
+  }, []);
+
+  const buildDeleteReminderContent = useCallback(
+    (workspaceMode: TWorkspaceSource | null) => {
+      if (!workspaceMode) {
+        return (
+          <div data-testid='conversation-delete-dialog-content' className='text-14px leading-6 text-[var(--color-text-2)]'>
+            {t('conversation.history.deleteConfirm')}
+          </div>
+        );
+      }
+
+      const reminderMeta = {
+        temporary: {
+          label: t('conversation.history.deleteImpactTemporary'),
+          detail: t('conversation.history.deleteImpactTemporaryDetail'),
+          accentClass: 'bg-[rgba(var(--warning-6),0.12)] text-[rgb(var(--warning-6))] border-[rgba(var(--warning-6),0.18)]',
+        },
+        migrated: {
+          label: t('conversation.history.deleteImpactMigrated'),
+          detail: t('conversation.history.deleteImpactMigratedDetail'),
+          accentClass: 'bg-[rgba(var(--primary-6),0.10)] text-[rgb(var(--primary-6))] border-[rgba(var(--primary-6),0.18)]',
+        },
+        manual: {
+          label: t('conversation.history.deleteImpactManual'),
+          detail: t('conversation.history.deleteImpactManualDetail'),
+          accentClass: 'bg-[var(--color-fill-2)] text-[var(--color-text-1)] border-[var(--color-border-2)]',
+        },
+      }[workspaceMode];
+
+      return (
+        <div data-testid='conversation-delete-dialog-content' className='space-y-12px'>
+          <div className='text-14px leading-6 text-[var(--color-text-2)]'>{t('conversation.history.deleteConfirm')}</div>
+          <div className='rounded-12px bg-[var(--color-fill-1)] p-12px'>
+            <div className='text-12px font-500 leading-5 text-[var(--color-text-3)]'>{t('conversation.history.deleteImpactTitle')}</div>
+            <div data-testid={`conversation-delete-impact-${workspaceMode}`} className={`mt-8px inline-flex items-center rounded-full border px-8px py-4px text-12px font-600 leading-none ${reminderMeta.accentClass}`}>
+              {reminderMeta.label}
+            </div>
+            <div className='mt-10px text-13px leading-5 text-[var(--color-text-1)]'>{reminderMeta.detail}</div>
+          </div>
+        </div>
+      );
+    },
+    [t]
+  );
+
+  const buildBatchDeleteReminderContent = useCallback(
+    (selectedConversations: TChatConversation[]) => {
+      const reminderCounts = selectedConversations.reduce(
+        (acc, conversation) => {
+          const workspaceMode = getDeleteWorkspaceMode(conversation);
+          if (workspaceMode) {
+            acc[workspaceMode] += 1;
+          }
+          return acc;
+        },
+        {
+          temporary: 0,
+          migrated: 0,
+          manual: 0,
+        } satisfies Record<TWorkspaceSource, number>
+      );
+
+      const reminderItems = (
+        [
+          {
+            key: 'temporary',
+            label: t('conversation.history.deleteImpactTemporary'),
+            detail: t('conversation.history.deleteImpactTemporaryDetail'),
+            accentClass: 'bg-[rgba(var(--warning-6),0.12)] text-[rgb(var(--warning-6))] border-[rgba(var(--warning-6),0.18)]',
+          },
+          {
+            key: 'migrated',
+            label: t('conversation.history.deleteImpactMigrated'),
+            detail: t('conversation.history.deleteImpactMigratedDetail'),
+            accentClass: 'bg-[rgba(var(--primary-6),0.10)] text-[rgb(var(--primary-6))] border-[rgba(var(--primary-6),0.18)]',
+          },
+          {
+            key: 'manual',
+            label: t('conversation.history.deleteImpactManual'),
+            detail: t('conversation.history.deleteImpactManualDetail'),
+            accentClass: 'bg-[var(--color-fill-2)] text-[var(--color-text-1)] border-[var(--color-border-2)]',
+          },
+        ] as const
+      ).filter((item) => reminderCounts[item.key] > 0);
+
+      if (reminderItems.length === 0) {
+        return (
+          <div data-testid='conversation-batch-delete-dialog-content' className='text-14px leading-6 text-[var(--color-text-2)]'>
+            {t('conversation.history.batchDeleteConfirm', { count: selectedConversationIds.size })}
+          </div>
+        );
+      }
+
+      return (
+        <div data-testid='conversation-batch-delete-dialog-content' className='space-y-12px'>
+          <div className='text-14px leading-6 text-[var(--color-text-2)]'>{t('conversation.history.batchDeleteConfirm', { count: selectedConversationIds.size })}</div>
+          <div className='rounded-12px bg-[var(--color-fill-1)] p-12px'>
+            <div className='text-12px font-500 leading-5 text-[var(--color-text-3)]'>{t('conversation.history.deleteImpactTitle')}</div>
+            <div className='mt-8px space-y-8px'>
+              {reminderItems.map((item) => (
+                <div key={item.key} data-testid={`conversation-batch-delete-impact-${item.key}`} className='rounded-10px bg-[var(--color-bg-1)] p-10px'>
+                  <div className={`inline-flex items-center rounded-full border px-8px py-4px text-12px font-600 leading-none ${item.accentClass}`}>
+                    {item.label} · {reminderCounts[item.key]}
+                  </div>
+                  <div className='mt-8px text-13px leading-5 text-[var(--color-text-1)]'>{item.detail}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    },
+    [getDeleteWorkspaceMode, selectedConversationIds.size, t]
+  );
+
   const handleDeleteClick = useCallback(
-    (conversationId: string) => {
+    (conversation: TChatConversation) => {
+      const workspaceMode = getDeleteWorkspaceMode(conversation);
       Modal.confirm({
         title: t('conversation.history.deleteTitle'),
-        content: t('conversation.history.deleteConfirm'),
+        content: buildDeleteReminderContent(workspaceMode),
         okText: t('conversation.history.confirmDelete'),
         cancelText: t('conversation.history.cancelDelete'),
         okButtonProps: { status: 'warning' },
         onOk: async () => {
           try {
-            const success = await removeConversation(conversationId);
+            const success = await removeConversation(conversation.id);
             if (success) {
               emitter.emit('chat.history.refresh');
               Message.success(t('conversation.history.deleteSuccess'));
@@ -125,7 +260,7 @@ export const useConversationActions = ({ batchMode, onSessionClick, onBatchModeC
         getPopupContainer: () => document.body,
       });
     },
-    [removeConversation, t]
+    [buildDeleteReminderContent, getDeleteWorkspaceMode, removeConversation, t]
   );
 
   const handleBatchDelete = useCallback(() => {
@@ -134,9 +269,11 @@ export const useConversationActions = ({ batchMode, onSessionClick, onBatchModeC
       return;
     }
 
+    const selectedConversations = conversations.filter((conversation) => selectedConversationIds.has(conversation.id));
+
     Modal.confirm({
       title: t('conversation.history.batchDelete'),
-      content: t('conversation.history.batchDeleteConfirm', { count: selectedConversationIds.size }),
+      content: buildBatchDeleteReminderContent(selectedConversations),
       okText: t('conversation.history.confirmDelete'),
       cancelText: t('conversation.history.cancelDelete'),
       okButtonProps: { status: 'warning' },
@@ -163,7 +300,7 @@ export const useConversationActions = ({ batchMode, onSessionClick, onBatchModeC
       alignCenter: true,
       getPopupContainer: () => document.body,
     });
-  }, [onBatchModeChange, removeConversation, selectedConversationIds, t, setSelectedConversationIds]);
+  }, [buildBatchDeleteReminderContent, conversations, onBatchModeChange, removeConversation, selectedConversationIds, t, setSelectedConversationIds]);
 
   const handleEditStart = useCallback((conversation: TChatConversation) => {
     setRenameModalId(conversation.id);

@@ -18,6 +18,7 @@ import { useDeepLink } from './hooks/useDeepLink';
 import { useDirectorySelection } from './hooks/useDirectorySelection';
 import { useMultiAgentDetection } from './hooks/useMultiAgentDetection';
 import { processCustomCss } from './utils/customCssProcessor';
+import { startCloudBackupScheduler } from '@/renderer/services/cloudBackupScheduler';
 import { cleanupSiderTooltips } from './utils/siderTooltip';
 import { isElectronDesktop } from './utils/platform';
 import { computeCssSyncDecision, resolveCssByActiveTheme } from './utils/themeCssSync';
@@ -261,6 +262,9 @@ const Layout: React.FC<{
     return () => unsubscribe();
   }, []);
 
+  useEffect(() => {
+    void startCloudBackupScheduler();
+  }, []);
   // Handle tray events from main process / 处理来自主进程的托盘事件
   useEffect(() => {
     if (!isElectronDesktop()) return;

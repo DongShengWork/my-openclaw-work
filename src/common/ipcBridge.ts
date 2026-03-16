@@ -5,6 +5,7 @@
  */
 
 import type { IConfirmation } from '@/common/chatLib';
+import type { IBackupConnectionResult, IBackupManifest, IBackupTaskEvent, ICloudBackupSettings, IRemoteBackupFile } from '@/common/types/backup';
 import { bridge } from '@office-ai/platform';
 import type { OpenDialogOptions } from 'electron';
 import type { McpSource } from '../process/services/mcpServices/McpProtocol';
@@ -88,8 +89,12 @@ export interface ICdpConfig {
   port?: number;
 }
 
+export interface IApplicationRestartOptions {
+  clearRuntimeState?: boolean;
+}
+
 export const application = {
-  restart: bridge.buildProvider<void, void>('restart-app'), // 重启应用
+  restart: bridge.buildProvider<void, IApplicationRestartOptions | undefined>('restart-app'), // 重启应用
   openDevTools: bridge.buildProvider<boolean, void>('open-dev-tools'), // 打开/关闭开发者工具，返回操作后的状态
   isDevToolsOpened: bridge.buildProvider<boolean, void>('is-dev-tools-opened'), // 获取 DevTools 当前状态
   systemInfo: bridge.buildProvider<{ cacheDir: string; workDir: string; logDir: string; platform: string; arch: string }, void>('system.info'), // 获取系统信息
@@ -104,6 +109,18 @@ export const application = {
   logStream: bridge.buildEmitter<{ level: 'log' | 'warn' | 'error'; tag: string; message: string; data?: unknown }>('app.log-stream'),
   // DevTools state change notification
   devToolsStateChanged: bridge.buildEmitter<{ isOpen: boolean }>('app.devtools-state-changed'),
+};
+
+export const backup = {
+  getSuggestedFileName: bridge.buildProvider<string, { remark?: string }>('backup.get-suggested-file-name'),
+  checkRemoteConnection: bridge.buildProvider<IBridgeResponse<IBackupConnectionResult>, { settings: ICloudBackupSettings }>('backup.check-remote-connection'),
+  runRemoteBackup: bridge.buildProvider<IBridgeResponse<IRemoteBackupFile>, { settings: ICloudBackupSettings; fileName?: string; automatic?: boolean; requestId?: string }>('backup.run-remote-backup'),
+  cancelTask: bridge.buildProvider<IBridgeResponse<{ canceled: boolean }>, { requestId?: string } | undefined>('backup.cancel-task'),
+  listRemotePackages: bridge.buildProvider<IBridgeResponse<IRemoteBackupFile[]>, { settings: ICloudBackupSettings }>('backup.list-remote-packages'),
+  restoreRemotePackage: bridge.buildProvider<IBridgeResponse<{ fileName: string; restartRequired: boolean; manifest?: IBackupManifest }>, { settings: ICloudBackupSettings; fileName: string; requestId?: string }>('backup.restore-remote-package'),
+  startScheduler: bridge.buildProvider<void, void>('backup.start-scheduler'),
+  refreshScheduler: bridge.buildProvider<void, void>('backup.refresh-scheduler'),
+  taskStatus: bridge.buildEmitter<IBackupTaskEvent>('backup.task-status'),
 };
 
 // Manual (opt-in) updates via GitHub Releases
