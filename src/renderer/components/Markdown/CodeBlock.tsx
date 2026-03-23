@@ -22,12 +22,14 @@ type CodeBlockProps = {
   node?: unknown;
   hiddenCodeCopyButton?: boolean;
   codeStyle?: React.CSSProperties;
+  /** If true, code blocks start expanded instead of collapsed. */
+  codeDefaultExpanded?: boolean;
   [key: string]: unknown;
 };
 
 function CodeBlock(props: CodeBlockProps) {
   const { t } = useTranslation();
-  const [fold, setFlow] = useState(true);
+  const [fold, setFlow] = useState(!props.codeDefaultExpanded);
   const [currentTheme, setCurrentTheme] = useState<'light' | 'dark'>(() => {
     return (document.documentElement.getAttribute('data-theme') as 'light' | 'dark') || 'light';
   });

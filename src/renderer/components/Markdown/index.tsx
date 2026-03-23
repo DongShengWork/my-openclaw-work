@@ -32,6 +32,8 @@ type MarkdownViewProps = {
   onRef?: (el?: HTMLDivElement | null) => void;
   /** Enable raw HTML rendering in markdown content. Use with caution — only for trusted sources. */
   allowHtml?: boolean;
+  /** If true, code blocks start expanded instead of collapsed. */
+  codeDefaultExpanded?: boolean;
 };
 
 const MarkdownView: React.FC<MarkdownViewProps> = ({
@@ -40,6 +42,7 @@ const MarkdownView: React.FC<MarkdownViewProps> = ({
   className,
   onRef,
   allowHtml,
+  codeDefaultExpanded,
   children: childrenProp,
 }) => {
   const { t } = useTranslation();
@@ -79,7 +82,12 @@ const MarkdownView: React.FC<MarkdownViewProps> = ({
                 );
               },
               code: (props: Record<string, unknown>) =>
-                CodeBlock({ ...(props as Parameters<typeof CodeBlock>[0]), codeStyle, hiddenCodeCopyButton }),
+                CodeBlock({
+                  ...(props as Parameters<typeof CodeBlock>[0]),
+                  codeStyle,
+                  hiddenCodeCopyButton,
+                  codeDefaultExpanded,
+                }),
               a: ({ node: _node, ...props }) => (
                 <a
                   {...props}
