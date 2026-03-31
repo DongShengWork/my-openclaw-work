@@ -5,7 +5,7 @@
  */
 
 import { ipcBridge } from '@/common';
-import type { CronMessageMeta, TMessage } from '@/common/chat/chatLib';
+import type { TMessage } from '@/common/chat/chatLib';
 import { uuid } from '@/common/utils';
 import { addMessage } from '@process/utils/message';
 import { getPlatformServices } from '@/common/platform';
@@ -23,6 +23,7 @@ import type { ICronJobExecutor } from './ICronJobExecutor';
  */
 export type CreateCronJobParams = {
   name: string;
+  enabled?: boolean;
   schedule: CronSchedule;
   message: string;
   conversationId: string;
@@ -30,6 +31,12 @@ export type CreateCronJobParams = {
   agentType: import('@/common/types/acpTypes').AcpBackendAll;
   createdBy: 'user' | 'agent';
 };
+
+type ExecuteJobOptions = {
+  preserveNextRunAtMs?: boolean;
+};
+
+const padCronDatePart = (value: number): string => String(value).padStart(2, '0');
 
 /**
  * CronService - Core scheduling service for AionUI
@@ -123,7 +130,7 @@ export class CronService {
     const job: CronJob = {
       id: jobId,
       name: params.name,
-      enabled: true,
+      enabled: params.enabled ?? true,
       schedule: params.schedule,
       target: {
         payload: { kind: 'message', text: params.message },
@@ -158,9 +165,10 @@ export class CronService {
       console.warn('[CronService] Failed to update conversation modifyTime:', err);
     }
 
-    // Start timer
-    await this.startTimer(job);
-    await this.updatePowerBlocker();
+    if (job.enabled) {
+      await this.startTimer(job);
+      await this.updatePowerBlocker();
+    }
 
     // Emit event to notify frontend (especially when created by agent)
     this.emitter.emitJobCreated(job);
@@ -242,6 +250,20 @@ export class CronService {
   }
 
   /**
+   * Manually run a cron job without affecting its existing schedule.
+   */
+  async runJobNow(jobId: string): Promise<CronJob> {
+    const job = await this.repo.getById(jobId);
+    if (!job) {
+      throw new Error(`Job not found: ${jobId}`);
+    }
+
+    await this.executeJob(job, { preserveNextRunAtMs: true });
+
+    return (await this.repo.getById(jobId)) ?? job;
+  }
+
+  /**
    * Start timer for a job
    * Supports cron expressions, fixed intervals (every), and one-time tasks (at)
    */
@@ -257,6 +279,7 @@ export class CronService {
           schedule.expr,
           {
             timezone: schedule.tz,
+            startAt: schedule.startAtMs ? this.formatCronStartAt(schedule.startAtMs) : undefined,
             paused: false,
           },
           () => {
@@ -274,13 +297,20 @@ export class CronService {
       }
 
       case 'every': {
-        const timer = setInterval(() => {
+        const nextRunAtMs = this.getNextEveryRunAtMs(schedule);
+        const delay = Math.max(0, nextRunAtMs - Date.now());
+        const timer = setTimeout(() => {
           void this.executeJob(job);
-        }, schedule.everyMs);
+
+          const intervalTimer = setInterval(() => {
+            void this.executeJob(job);
+          }, schedule.everyMs);
+          this.timers.set(job.id, intervalTimer);
+        }, delay);
         this.timers.set(job.id, timer);
 
         // Sync nextRunAtMs with actual timer start time and notify frontend
-        job.state.nextRunAtMs = Date.now() + schedule.everyMs;
+        job.state.nextRunAtMs = nextRunAtMs;
         await this.repo.update(job.id, { state: job.state });
         this.emitter.emitJobUpdated(job);
         break;
@@ -345,8 +375,9 @@ export class CronService {
    * Execute a job - send message to conversation
    * Handles conversation busy state with retries and power management
    */
-  private async executeJob(job: CronJob): Promise<void> {
+  private async executeJob(job: CronJob, options: ExecuteJobOptions = {}): Promise<void> {
     const { conversationId } = job.metadata;
+    const preservedNextRunAtMs = options.preserveNextRunAtMs ? job.state.nextRunAtMs : undefined;
 
     // Check if conversation is busy
     const isBusy = this.executor.isConversationBusy(conversationId);
@@ -357,7 +388,11 @@ export class CronService {
       if (currentRetry > (job.state.maxRetries || 3)) {
         // Max retries exceeded, skip this run
         this.retryCounts.delete(job.id);
-        this.updateNextRunTime(job);
+        if (options.preserveNextRunAtMs) {
+          job.state.nextRunAtMs = preservedNextRunAtMs;
+        } else {
+          this.updateNextRunTime(job);
+        }
         await this.repo.update(job.id, {
           state: {
             ...job.state,
@@ -377,7 +412,7 @@ export class CronService {
       // Schedule retry in 30 seconds
       const retryTimer = setTimeout(() => {
         this.retryTimers.delete(job.id);
-        void this.executeJob(job);
+        void this.executeJob(job, options);
       }, 30000);
       this.retryTimers.set(job.id, retryTimer);
       return;
@@ -417,7 +452,11 @@ export class CronService {
     }
 
     // Update next run time
-    this.updateNextRunTime(job);
+    if (options.preserveNextRunAtMs) {
+      job.state.nextRunAtMs = preservedNextRunAtMs;
+    } else {
+      this.updateNextRunTime(job);
+    }
 
     // Persist state as new object and notify frontend
     await this.repo.update(job.id, {
@@ -469,7 +508,10 @@ export class CronService {
     switch (schedule.kind) {
       case 'cron': {
         try {
-          const cron = new Cron(schedule.expr, { timezone: schedule.tz });
+          const cron = new Cron(schedule.expr, {
+            timezone: schedule.tz,
+            startAt: schedule.startAtMs ? this.formatCronStartAt(schedule.startAtMs) : undefined,
+          });
           const next = cron.nextRun();
           job.state.nextRunAtMs = next ? next.getTime() : undefined;
         } catch {
@@ -479,7 +521,7 @@ export class CronService {
       }
 
       case 'every': {
-        job.state.nextRunAtMs = Date.now() + schedule.everyMs;
+        job.state.nextRunAtMs = this.getNextEveryRunAtMs(schedule);
         break;
       }
 
@@ -616,6 +658,30 @@ export class CronService {
       }
       this.powerSaveBlockerId = null;
     }
+  }
+
+  private formatCronStartAt(startAtMs: number): string {
+    const date = new Date(startAtMs);
+
+    return `${date.getFullYear()}-${padCronDatePart(date.getMonth() + 1)}-${padCronDatePart(date.getDate())}T${padCronDatePart(date.getHours())}:${padCronDatePart(date.getMinutes())}:${padCronDatePart(date.getSeconds())}`;
+  }
+
+  private getNextEveryRunAtMs(schedule: Extract<CronSchedule, { kind: 'every' }>): number {
+    const now = Date.now();
+    const anchor = schedule.startAtMs;
+
+    if (!anchor) {
+      return now + schedule.everyMs;
+    }
+
+    if (anchor > now) {
+      return anchor;
+    }
+
+    const elapsedMs = now - anchor;
+    const completedIntervals = Math.floor(elapsedMs / schedule.everyMs) + 1;
+
+    return anchor + completedIntervals * schedule.everyMs;
   }
 }
 

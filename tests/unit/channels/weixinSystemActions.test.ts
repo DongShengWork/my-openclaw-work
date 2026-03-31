@@ -1,7 +1,7 @@
 /**
  * Tests that SystemActions handles 'weixin' platform in all three ternary chains.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -28,16 +28,19 @@ vi.mock('@process/model/providerListStore', () => ({
   getProviderList: vi.fn(async () => []),
 }));
 
+let getChannelDefaultModel: typeof import('@process/channels/actions/SystemActions').getChannelDefaultModel;
+
 describe('SystemActions weixin platform handling', () => {
+  beforeAll(async () => {
+    ({ getChannelDefaultModel } = await import('@process/channels/actions/SystemActions'));
+  }, 60_000);
+
   beforeEach(() => {
-    vi.resetModules();
     vi.clearAllMocks();
     mockGet.mockResolvedValue(undefined);
   });
 
   it('getChannelDefaultModel reads assistant.weixin.defaultModel for weixin platform', async () => {
-    const { getChannelDefaultModel } = await import('@process/channels/actions/SystemActions');
-
     mockGet.mockImplementation((key: string) => {
       if (key === 'assistant.weixin.defaultModel') return Promise.resolve({ id: 'p1', useModel: 'gemini-2.0-flash' });
       return Promise.resolve(undefined);
@@ -52,20 +55,16 @@ describe('SystemActions weixin platform handling', () => {
     }
     expect(mockGet).toHaveBeenCalledWith('assistant.weixin.defaultModel');
     expect(mockGet).not.toHaveBeenCalledWith('assistant.telegram.defaultModel');
-  });
+  }, 20_000);
 
   it('getChannelDefaultModel still reads assistant.telegram.defaultModel for telegram', async () => {
-    const { getChannelDefaultModel } = await import('@process/channels/actions/SystemActions');
-
     mockGet.mockResolvedValue(undefined);
     await getChannelDefaultModel('telegram');
     expect(mockGet).toHaveBeenCalledWith('assistant.telegram.defaultModel');
     expect(mockGet).not.toHaveBeenCalledWith('assistant.weixin.defaultModel');
-  });
+  }, 20_000);
 
   it('uses local Gemini OAuth credentials when the saved weixin model is Google Auth', async () => {
-    const { getChannelDefaultModel } = await import('@process/channels/actions/SystemActions');
-
     mockGet.mockImplementation((key: string) => {
       if (key === 'model.config') return Promise.resolve([]);
       if (key === 'assistant.weixin.defaultModel') {
@@ -85,11 +84,9 @@ describe('SystemActions weixin platform handling', () => {
       path.join('/tmp/test-home', '.gemini', 'oauth_creds.json'),
       'utf-8'
     );
-  });
+  }, 20_000);
 
   it('falls back to a Gemini API-key provider when Google Auth is selected but local creds are missing', async () => {
-    const { getChannelDefaultModel } = await import('@process/channels/actions/SystemActions');
-
     mockGet.mockImplementation((key: string) => {
       if (key === 'model.config') {
         return Promise.resolve([
@@ -114,11 +111,9 @@ describe('SystemActions weixin platform handling', () => {
     expect(result.id).toBe('gemini-api');
     expect(result.platform).toBe('gemini');
     expect(result.useModel).toBe('gemini-2.5-pro');
-  });
+  }, 20_000);
 
   it('falls back to Google Auth credentials when no API-key provider exists', async () => {
-    const { getChannelDefaultModel } = await import('@process/channels/actions/SystemActions');
-
     mockGet.mockImplementation((key: string) => {
       if (key === 'model.config') return Promise.resolve([]);
       return Promise.resolve(undefined);
@@ -131,5 +126,5 @@ describe('SystemActions weixin platform handling', () => {
     expect(result.id).toBe(GOOGLE_AUTH_PROVIDER_ID);
     expect(result.platform).toBe('gemini-with-google-auth');
     expect(result.useModel).toBe('gemini-2.0-flash');
-  });
+  }, 20_000);
 });

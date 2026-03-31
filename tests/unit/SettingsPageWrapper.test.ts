@@ -3,6 +3,7 @@ import { getBuiltinSettingsNavItems } from '@/renderer/pages/settings/components
 
 const t = (key: string, options?: { defaultValue?: string }) => {
   const labels: Record<string, string> = {
+    'settings.cron': 'Cron',
     'settings.gemini': 'Gemini',
     'settings.model': 'Models',
     'settings.assistants': 'Assistants',
@@ -23,6 +24,7 @@ describe('getBuiltinSettingsNavItems', () => {
     const items = getBuiltinSettingsNavItems(false, t);
 
     expect(items.map((item) => item.id)).toEqual([
+      'cron',
       'gemini',
       'agent',
       'model',
@@ -36,6 +38,7 @@ describe('getBuiltinSettingsNavItems', () => {
     ]);
 
     expect(items.map((item) => item.label)).toEqual([
+      'Cron',
       'Gemini',
       'Agents',
       'Models',
