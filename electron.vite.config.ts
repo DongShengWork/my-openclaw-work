@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import { resolve } from 'path';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
@@ -33,6 +34,19 @@ function iconParkPlugin() {
   };
 }
 
+/** Add #!/usr/bin/env node shebang to the CLI output bundle only */
+function cliShebangPlugin() {
+  return {
+    name: 'cli-shebang',
+    renderChunk(code: string, chunk: { facadeModuleId?: string | null }) {
+      if (chunk.facadeModuleId?.includes('src/cli/index')) {
+        return { code: '#!/usr/bin/env node\n' + code, map: null as null };
+      }
+      return null;
+    },
+  };
+}
+
 // Common path aliases for main process and workers
 const mainAliases = {
   '@': resolve('src'),
@@ -44,6 +58,7 @@ const mainAliases = {
 };
 
 export default defineConfig(({ mode }) => {
+  const aionVersion = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf-8')).version as string;
   const isDevelopment = mode === 'development';
   const enableSentrySourceMaps = !isDevelopment && !!process.env.SENTRY_AUTH_TOKEN;
 
@@ -67,6 +82,7 @@ export default defineConfig(({ mode }) => {
         // externalizeDepsPlugin replaces our custom getExternalDeps() + pluginExternalizeDynamicImports.
         // 'fix-path' excluded so it gets bundled inline (only 3KB).
         externalizeDepsPlugin({ exclude: ['fix-path'] }),
+        cliShebangPlugin(),
         ...(!isDevelopment
           ? [
               viteStaticCopy({
@@ -103,6 +119,8 @@ export default defineConfig(({ mode }) => {
             nanobot: resolve('src/process/worker/nanobot.ts'),
             // Built-in MCP server entry points
             'builtin-mcp-image-gen': resolve('src/process/resources/builtinMcp/imageGenServer.ts'),
+            // Standalone Aion CLI entry — outputs out/main/cli.js with shebang
+            cli: resolve('src/cli/index.ts'),
           },
           onwarn(warning, warn) {
             if (warning.code === 'EVAL') return;
@@ -114,6 +132,7 @@ export default defineConfig(({ mode }) => {
         'process.env.NODE_ENV': JSON.stringify(mode),
         'process.env.env': JSON.stringify(process.env.env),
         'process.env.SENTRY_DSN': JSON.stringify(process.env.SENTRY_DSN ?? ''),
+        __AION_VERSION__: JSON.stringify(aionVersion),
       },
     },
 
