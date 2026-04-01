@@ -36,4 +36,11 @@ export function initCronBridge(): void {
   ipcBridge.cron.removeJob.provider(async ({ jobId }) => {
     await cronService.removeJob(jobId);
   });
+
+  ipcBridge.cron.runNow.provider(async ({ jobId }) => {
+    // Create conversation (if needed) and return immediately.
+    // Message sending runs in background; frontend navigates to the conversation.
+    const conversationId = await cronService.runNow(jobId);
+    return { conversationId };
+  });
 }
